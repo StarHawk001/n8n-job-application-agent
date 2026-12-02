@@ -84,7 +84,7 @@ An automated, event-driven pipeline built in **n8n** that continuously ingests j
 ### Installation
 1. Clone this repository:
    ```bash
-   git clone [https://github.com/your-username/n8n-job-application-agent.git](https://github.com/your-username/n8n-job-application-agent.git)
+   git clone [https://github.com/StarHawk001/n8n-job-application-agent.git](https://github.com/StarHawk001/n8n-job-application-agent.git)
    cd n8n-job-application-agent
    ```
 2. In n8n, create a new workflow and select **Import from File**.
