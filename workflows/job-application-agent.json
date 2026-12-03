@@ -1,0 +1,987 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6,
+              "triggerAtMinute": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -816,
+        -272
+      ],
+      "id": "6cadcce3-0f15-4f1d-b032-8e68649f93f0",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        64
+      ],
+      "id": "55773fd5-3cda-413a-a266-9776fe58c1cf",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "googlePalmApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = $input.item.json.output || $input.item.json.text || \"{}\";\n// Remove any accidental markdown backticks\nraw = raw.replace(/```json/gi, '').replace(/```/g, '').trim();\n\nlet parsed = {};\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  parsed = {\n    tailored_summary: raw.slice(0, 300),\n    targeted_highlights: [\"Review tailored text in sheet\"],\n    cover_letter: raw\n  };\n}\n\nreturn {\n  ...$input.item.json,\n  tailored_summary: parsed.tailored_summary || \"\",\n  targeted_highlights: parsed.targeted_highlights || [],\n  cover_letter: parsed.cover_letter || \"\"\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        -352
+      ],
+      "id": "e9661ee5-f9ab-4de2-b840-2177e63acd66",
+      "name": "Parse Tailored Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.item.json;\nconst summary = item.tailored_summary || '';\nconst highlights = (item.targeted_highlights || []).map(h => `<li>${h}</li>`).join('');\nconst coverLetter = (item.cover_letter || '').replace(/\\n/g, '<br/>');\n\nconst htmlContent = `\n<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"utf-8\">\n  <title>Tailored Application - ${item.company || 'Company'}</title>\n  <style>\n    body { font-family: Arial, sans-serif; margin: 30px; line-height: 1.5; color: #222; }\n    h1 { margin-bottom: 4px; }\n    h2 { color: #0f4c81; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin-top: 20px; }\n    ul { padding-left: 20px; }\n    li { margin-bottom: 6px; }\n  </style>\n</head>\n<body>\n  <h1>Candidate Application Packet</h1>\n  <p><strong>Target Role:</strong> ${item.jobTitle || ''} | <strong>Company:</strong> ${item.company || ''}</p>\n  \n  <h2>Tailored Executive Summary</h2>\n  <p>${summary}</p>\n  \n  <h2>Targeted Technical Highlights</h2>\n  <ul>${highlights}</ul>\n  \n  <h2>Cover Letter</h2>\n  <p>${coverLetter}</p>\n</body>\n</html>\n`;\n\n// Package as a binary file inside n8n so Drive can upload it directly\nconst binaryData = Buffer.from(htmlContent, 'utf8');\n\nreturn {\n  json: item,\n  binary: {\n    data: {\n      data: binaryData.toString('base64'),\n      mimeType: 'text/html',\n      fileName: `Resume_${(item.company || 'Job').replace(/\\s+/g, '_')}_Tailored.html`\n    }\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        -352
+      ],
+      "id": "00e6ff87-030d-45fd-b428-e99e832a318d",
+      "name": "Generate Resume File"
+    },
+    {
+      "parameters": {
+        "jsCode": "// TEST CAP: Set to e.g. 10 during testing so runs stay fast and cheap.\n// Set to null or Infinity when you are ready for full runs.\nconst MAX_ITEMS = 30;\n\nconst allItems = $input.all();\nconst cappedItems =\n  typeof MAX_ITEMS === \"number\" && MAX_ITEMS > 0\n    ? allItems.slice(0, MAX_ITEMS)\n    : allItems;\n\nreturn cappedItems.map((item) => {\n  const j = item.json || {};\n\n  // Common field fallbacks across curious_coder LinkedIn scraper & Gmail parser\n  const jobTitle =\n    j.jobTitle ||\n    j.title ||\n    j.position ||\n    j.job_title ||\n    \"Unknown Role\";\n\n  const company =\n    j.company ||\n    j.companyName ||\n    j.company_name ||\n    j.organization ||\n    \"Unknown Company\";\n\n  const url =\n    j.url ||\n    j.jobUrl ||\n    j.link ||\n    j.applyUrl ||\n    j.job_url ||\n    \"\";\n\n  const jdText =\n    j.jdText ||\n    j.descriptionText ||\n    j.description ||\n    j.jobDescription ||\n    j.text ||\n    \"\";\n\n  const source =\n    j.source ||\n    (j.companyName || j.jobUrl || j.descriptionText ? \"Apify\" : \"Email\");\n\n  return {\n    json: {\n      jobTitle: String(jobTitle).trim(),\n      company: String(company).trim(),\n      url: String(url).trim(),\n      jdText: String(jdText).replace(/\\s+/g, \" \").trim().slice(0, 6000),\n      source\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        -128
+      ],
+      "id": "dfa24c1d-1545-4cb6-84aa-ba1eb75befe6",
+      "name": "Normalize Inputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst extractedJobs = [];\n\nfor (const item of items) {\n  const json = item.json;\n  // Grab full HTML body from Gmail\n  const rawHtml = json.html || json.textHtml || json.body || json.snippet || '';\n\n  // Match all LinkedIn job tracking / direct links in the digest\n  // Handles: linkedin.com/comm/jobs/view/..., linkedin.com/jobs/view/..., and linkedin.com/e/...\n  const linkRegex = /href=[\"'](https:\\/\\/[a-z0-9.]*linkedin\\.com\\/(?:comm\\/jobs\\/view|jobs\\/view)[^\"']+)[\"']/gi;\n  \n  let match;\n  const foundUrls = new Set();\n\n  while ((match = linkRegex.exec(rawHtml)) !== null) {\n    let cleanUrl = match[1]\n      .replace(/&amp;/g, '&')\n      .split('?')[0]; // Strip tracking query parameters to get clean canonical link\n    \n    // Ensure clean /jobs/view/12345 format\n    cleanUrl = cleanUrl.replace('/comm/jobs/view/', '/jobs/view/');\n\n    if (!foundUrls.has(cleanUrl)) {\n      foundUrls.add(cleanUrl);\n    }\n  }\n\n  // Fallback: If href regex missed, look for standard URLs in text\n  if (foundUrls.size === 0) {\n    const fallbackMatches = rawHtml.match(/https:\\/\\/[a-z0-9.]*linkedin\\.com\\/jobs\\/view\\/[0-9]+/gi) || [];\n    fallbackMatches.forEach(u => foundUrls.add(u));\n  }\n\n  // Parse job card snippets or fallback blocks\n  // If specific blocks aren't easily partitioned, extract text lines around each match\n  const plainText = rawHtml\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<[^>]+>/g, '\\n')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\n  // Create an individual item for each job URL found in the alert\n  const urlArray = Array.from(foundUrls);\n  \n  if (urlArray.length > 0) {\n    for (const jobUrl of urlArray) {\n      extractedJobs.push({\n        json: {\n          jobTitle: json.subject ? json.subject.replace(/Your job alert for\\s*/i, '').trim() : \"Forward Deployed Engineer\",\n          company: \"Company via LinkedIn Alert\",\n          url: jobUrl,\n          jdText: plainText.slice(0, 4000), // Context from the email body\n          source: \"LinkedIn Email Digest\"\n        }\n      });\n    }\n  } else {\n    // If no specific links found, pass through original snippet for debugging\n    extractedJobs.push({\n      json: {\n        jobTitle: json.subject || \"Job Alert\",\n        company: \"Direct Alert\",\n        url: \"\",\n        jdText: plainText.slice(0, 3000),\n        source: \"Email\"\n      }\n    });\n  }\n}\n\nreturn extractedJobs;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        0
+      ],
+      "id": "4bd7ea6a-03de-4c7d-9b10-dce387642db4",
+      "name": "Extract Email Job"
+    },
+    {
+      "parameters": {
+        "actorSource": "store",
+        "actorId": {
+          "__rl": true,
+          "value": "hKByXkMQaC5Qt9UMN",
+          "mode": "list",
+          "cachedResultName": "Linkedin Jobs Scraper (curious_coder/linkedin-jobs-scraper)",
+          "cachedResultUrl": "https://console.apify.com/actors/hKByXkMQaC5Qt9UMN/input"
+        },
+        "customBody": "{\n  \"title\": \"Forward Deployed Engineer OR Senior AWS Developer\",\n  \"location\": \"Delhi NCR OR Gurgaon OR GURUGRAM OR HYDERABAD OR NOIDA OR INDIA\",\n  \"rows\": 30\n}",
+        "timeout": {},
+        "maxTotalChargeUsd": 1,
+        "authentication": "apifyOAuth2Api"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        -272
+      ],
+      "id": "bc5fac10-0f2b-4761-b666-51c82d64f0a6",
+      "name": "Apify",
+      "alwaysOutputData": true,
+      "credentials": {
+        "apifyOAuth2Api": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "apifyOAuth2Api credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add right after Gemini to guarantee valid JSON numbers\nlet response = $input.item.json.text || $input.item.json.output || \"{}\";\n// Strip markdown fences if present\nresponse = response.replace(/```json/g, '').replace(/```/g, '').trim();\nconst parsed = JSON.parse(response);\n\nreturn {\n  ...$input.item.json,\n  fit_score: Number(parsed.fit_score || 0),\n  verdict: parsed.verdict || \"REJECT\",\n  matched_skills: parsed.matched_skills || [],\n  gaps: parsed.gaps || [],\n  summary: parsed.summary || \"\"\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -128
+      ],
+      "id": "a76e531e-e019-4732-bc92-8c8a1ad8f353",
+      "name": "Parse Score"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Evaluate this job opportunity against the candidate profile and return strictly valid JSON.\n\nJob Title: {{ $json.jobTitle }}\nCompany: {{ $json.company }}\nSource: {{ $json.source }}\nApply URL: {{ $json.url }}\n\nJob Description:\n{{ $json.jdText }}\n\nReturn ONLY a valid JSON object (no markdown fences, no extra commentary) with this exact structure:\n{\n  \"fit_score\": <number between 0 and 100>,\n  \"verdict\": \"MATCH\" or \"REJECT\",\n  \"matched_skills\": [\"<skill 1>\", \"<skill 2>\"],\n  \"gaps\": [\"<gap 1>\", \"<gap 2>\"],\n  \"summary\": \"<concise 1-2 sentence explanation of why it matches or falls short>\"\n}",
+        "options": {
+          "systemMessage": "You are an expert technical recruiter evaluating candidates.\nCandidate Profile: Senior Backend & AI Engineer (AWS, serverless, microservices, APIs, and AI automation workflows).\nEvaluate the provided Job Description (JD).\nRespond strictly in valid JSON:\n{\n  \"fit_score\": <number 0-100>,\n  \"verdict\": \"MATCH\" | \"REJECT\",\n  \"matched_skills\": [<string>],\n  \"gaps\": [<string>],\n  \"summary\": \"<1-2 sentence match explanation>\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        400,
+        -128
+      ],
+      "id": "0ec069d5-1c8d-45fa-bdfe-da2130cca3ec",
+      "name": "Score Job Agent"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8ae74667-7420-40cc-b299-cece85bfef7b",
+              "leftValue": "={{ $json.fit_score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        880,
+        -128
+      ],
+      "id": "64ea6c05-aad5-41fb-ac07-e5e693891549",
+      "name": "IF"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "81595982-fbc5-467c-a274-a2d564c614ac",
+              "name": "masterResume",
+              "value": "[PASTE_YOUR_MASTER_RESUME_HERE]",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        -352
+      ],
+      "id": "54fd9cc8-e821-43ac-860f-530aad4269dc",
+      "name": "Master Resume"
+    },
+    {
+      "parameters": {
+        "name": "={{ $binary.data.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "https://drive.google.com/drive/folders/YOUR_GOOGLE_DRIVE_FOLDER_ID",
+          "mode": "url"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2144,
+        -224
+      ],
+      "id": "8d5c0b1e-9dac-40bc-9b44-1c50ee6cd5be",
+      "name": "Google Drive",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "googleDriveOAuth2Api credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_META_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "YOUR_WHATSAPP_PHONE_NUMBER",
+        "textBody": "=🎯 *Job Match Found: {{ $('IF').item.json.fit_score }}/100*\n🏢 *Company:* {{ $('Normalize Inputs').item.json.company }}\n💼 *Role:* {{ $('Normalize Inputs').item.json.jobTitle }}\n\n💡 *Quick Pitch:*\n{{ $('Parse Tailored Output').item.json.tailored_summary }}\n\n📄 *Tailored Application File:*\n{{ $('Google Drive').item.json.webViewLink }}\n\n🔗 *Direct Apply Link:*\n{{ $('Normalize Inputs').item.json.url }}\n\n📊 *Status:* Added to Tracker as Pending Review.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2608,
+        -224
+      ],
+      "id": "50ce76dd-5a8c-4c80-b027-fcbf8f8cfb9b",
+      "name": "Whatsapp Business Cloud",
+      "webhookId": "5481b5cd-1979-429c-8c88-f897f13cdbd5",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "whatsAppApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1328,
+        -176
+      ],
+      "id": "c3bc6982-d9e9-4eec-b741-ed8c50968926",
+      "name": "Gemini",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "googlePalmApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Target Role: {{ $('Normalize Inputs').item.json.jobTitle }}\nCompany: {{ $('Normalize Inputs').item.json.company }}\n\nTarget Job Description:\n{{ $('Normalize Inputs').item.json.jdText }}\n\nCandidate Master Resume:\n{{ $('Master Resume').item.json.masterResume }}\n\nInstructions:\n1. Re-align the candidate's verified background to highlight matching skills, systems, and workflows relevant to this JD.\n2. Strictly enforce factual integrity: do not invent skills, employers, or metrics not in the Master Resume.\n3. Return strictly valid JSON with this exact schema:\n{\n  \"tailored_summary\": \"3-line executive pitch targeting this exact role\",\n  \"targeted_highlights\": [\n    \"Key achievement 1 emphasizing matching tech\",\n    \"Key achievement 2 with production metrics\",\n    \"Key achievement 3\"\n  ],\n  \"cover_letter\": \"Concise 3-paragraph letter: Hook, Relevant Proof Points, Closing Call-to-Action\"\n}",
+        "options": {
+          "systemMessage": "You are an elite executive tech recruiter and resume specialist.\n\nRULES:\n1. Factual integrity: Never invent technologies, employers, or metrics not explicitly present in the provided Master Resume.\n2. Alignment: Reorder, emphasize, and highlight verified skills, architectures, and outcomes matching the target JD.\n3. Output strictly valid JSON without preamble or markdown fences:\n{\n  \"tailored_summary\": \"<3-sentence executive summary matching the role>\",\n  \"targeted_highlights\": [\n    \"<Bullet point 1 emphasizing matching tech>\",\n    \"<Bullet point 2 with metrics>\",\n    \"<Bullet point 3>\"\n  ],\n  \"cover_letter\": \"<3-paragraph punchy, professional cover letter addressed to hiring team>\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1328,
+        -352
+      ],
+      "id": "33f15162-0353-4e20-9eeb-fd8de4320fcc",
+      "name": "Gemini Resume Tailor"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Job Application Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Applications",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $now.format('YYYY-MM-DD HH:mm') }}",
+            "Company": "={{ $('Normalize Inputs').item.json.company }}",
+            "Role": "={{ $('Normalize Inputs').item.json.jobTitle }}",
+            "Match Score": "={{ $('Parse Score').item.json.fit_score }}",
+            "Direct Apply URL": "={{ $('Normalize Inputs').item.json.url }}",
+            "Status": "Skipped - Low Match",
+            "Notes / Highlights": "={{ $('Parse Score').item.json.summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Match Score",
+              "displayName": "Match Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tailored File",
+              "displayName": "Tailored File",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Direct Apply URL",
+              "displayName": "Direct Apply URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Notes / Highlights",
+              "displayName": "Notes / Highlights",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "output",
+              "displayName": "output",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fit_score",
+              "displayName": "fit_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "verdict",
+              "displayName": "verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "matched_skills",
+              "displayName": "matched_skills",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "gaps",
+              "displayName": "gaps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1104,
+        -32
+      ],
+      "id": "e85c6d37-fee4-4eaf-92c4-22e284278810",
+      "name": "Log Skipped Jobs",
+      "notesInFlow": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "googleSheetsOAuth2Api credential"
+        }
+      },
+      "notes": "{{ $('Parse Score').item.json.summary || 'Score below 80' }}"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": true,
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "YOUR_GMAIL_LABEL_ID"
+          ],
+          "readStatus": "unread"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -512,
+        0
+      ],
+      "id": "38585755-0b4f-427c-bcc9-6c7d3c2a4eb4",
+      "name": "Get many messages",
+      "webhookId": "d08c3eee-485c-43b7-a61d-7c102bc7103e",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "gmailOAuth2 credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -816,
+        0
+      ],
+      "id": "18af348c-a918-4cff-9af8-a89d93efe215",
+      "name": "Trigger Gmail"
+    },
+    {
+      "parameters": {
+        "resource": "Datasets",
+        "datasetId": "={{ $json.defaultDatasetId }}",
+        "offset": {},
+        "limit": 30,
+        "options": {},
+        "authentication": "apifyOAuth2Api"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        -272
+      ],
+      "id": "6a0d6c9f-f020-4e6d-905f-900a1894cc1d",
+      "name": "Get dataset items",
+      "credentials": {
+        "apifyOAuth2Api": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "apifyOAuth2Api credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Job Application Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Applications",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $now.format('YYYY-MM-DD HH:mm') }}",
+            "Role": "={{ $('Normalize Inputs').item.json.jobTitle }}",
+            "Company": "={{ $('Normalize Inputs').item.json.company }}",
+            "Match Score": "={{ $('Parse Score').item.json.fit_score }}",
+            "Tailored File": "={{ $('Google Drive').item.json.webViewLink }}",
+            "Direct Apply URL": "={{ $('Normalize Inputs').item.json.url }}",
+            "Status": "Pending Review",
+            "Notes / Highlights": "={{ $('Parse Tailored Output').item.json.tailored_summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Match Score",
+              "displayName": "Match Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tailored File",
+              "displayName": "Tailored File",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Direct Apply URL",
+              "displayName": "Direct Apply URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Notes / Highlights",
+              "displayName": "Notes / Highlights",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "output",
+              "displayName": "output",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fit_score",
+              "displayName": "fit_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "verdict",
+              "displayName": "verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "matched_skills",
+              "displayName": "matched_skills",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "gaps",
+              "displayName": "gaps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2384,
+        -224
+      ],
+      "id": "72ed842a-e0ce-440a-a85f-b80635093f45",
+      "name": "Matched Jobs",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ENV_CREDENTIAL_ID",
+          "name": "googleSheetsOAuth2Api credential"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Apify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Score Job Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Tailored Output": {
+      "main": [
+        [
+          {
+            "node": "Generate Resume File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Resume File": {
+      "main": [
+        [
+          {
+            "node": "Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Inputs": {
+      "main": [
+        [
+          {
+            "node": "Score Job Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email Job": {
+      "main": [
+        [
+          {
+            "node": "Normalize Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify": {
+      "main": [
+        [
+          {
+            "node": "Get dataset items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Score": {
+      "main": [
+        [
+          {
+            "node": "IF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Job Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF": {
+      "main": [
+        [
+          {
+            "node": "Master Resume",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Skipped Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Master Resume": {
+      "main": [
+        [
+          {
+            "node": "Gemini Resume Tailor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Matched Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini Resume Tailor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Resume Tailor": {
+      "main": [
+        [
+          {
+            "node": "Parse Tailored Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many messages": {
+      "main": [
+        [
+          {
+            "node": "Extract Email Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Gmail": {
+      "main": [
+        [
+          {
+            "node": "Get many messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get dataset items": {
+      "main": [
+        [
+          {
+            "node": "Normalize Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matched Jobs": {
+      "main": [
+        [
+          {
+            "node": "Whatsapp Business Cloud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "3d2523d3-179f-4045-ac19-2bd9b5b36dec",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "YOUR_WORKFLOW_ID",
+  "tags": []
+}
