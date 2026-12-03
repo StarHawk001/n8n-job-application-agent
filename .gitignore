@@ -1,0 +1,15 @@
+# Credentials & environment
+.env
+*.env
+credentials.json
+My workflow*.json
+
+# Logs & runtime
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Output artifacts
+dist/
+temp/
